@@ -1,78 +1,71 @@
-import { useEffect, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import css from "./App.module.css";
+import { useState, useEffect } from "react";
+import { useDebounce } from "use-debounce";
 import toast, { Toaster } from "react-hot-toast";
-import ReactPaginate from "react-paginate";
 
-import SearchBar from "../SearchBar/SearchBar";
-import MovieGrid from "../MovieGrid/MovieGrid";
-import ErrorMessage from "../ErrorMessage/ErrorMessage";
+import css from "./App.module.css";
 
-import { fetchMovies } from "../../services/movieService";
-import type { Movie } from "../../types/movie";
-import Loader from "../Loader/Loader";
-import MovieModal from "../MovieModal/MovieModal";
+import SearchBox from "../SearchBox/SearchBox.tsx";
+import Pagination from "../Pagination/Pagination.tsx";
+import NoteList from "../NoteList/NoteList.tsx";
+import Modal from "../Modal/Modal.tsx";
+import NoteForm from "../NoteForm/NoteForm.tsx";
+
+import { fetchNotes } from "../../services/noteService.ts";
 
 function App() {
-  const [query, setQuery] = useState("");
-  const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebounce(search, 300);
 
-  const { data, error, isLoading } = useQuery({
-    queryKey: ["movies", query, currentPage],
-    queryFn: () => fetchMovies(query, currentPage),
-    enabled: !!query,
+  const { data } = useQuery({
+    queryKey: ["notes", currentPage, debouncedSearch],
+    queryFn: () => fetchNotes(currentPage + 1, debouncedSearch),
     placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
-    if (!isLoading && data && data.results.length === 0) {
-      toast.error("No movies found.");
-    }
-  }, [data, isLoading]);
+    setCurrentPage(0);
+  }, [debouncedSearch]);
 
-  const handleSubmit = (request: string) => {
-    if (!request.trim()) {
-      toast.error("Please enter your search query.");
-      return;
+  useEffect(() => {
+    if (data && data.notes.length === 0) {
+      toast.error("No notes found.");
     }
-
-    setQuery(request);
-  };
+  }, [data]);
 
   return (
-    <>
-      <SearchBar onSubmit={handleSubmit} />
-      {data && data.total_pages > 1 && (
-        <ReactPaginate
-          pageCount={data?.total_pages || 0}
-          pageRangeDisplayed={5}
-          marginPagesDisplayed={1}
-          onPageChange={({ selected }) => setCurrentPage(selected + 1)}
-          forcePage={(data?.page || 1) - 1}
-          containerClassName={css.pagination}
-          activeClassName={css.active}
-          nextLabel="→"
-          previousLabel="←"
-        />
-      )}
-
-      {isLoading && <Loader />}
-
-      {error && <ErrorMessage />}
-
-      <MovieGrid movies={data?.results || []} onSelect={setSelectedMovie} />
-
-      {selectedMovie && (
-        <MovieModal
-          movie={selectedMovie}
-          onClose={() => setSelectedMovie(null)}
-        />
-      )}
-
+    <div className={css.app}>
+      <header className={css.toolbar}>
+        {<SearchBox value={search} onChange={setSearch} />}
+        {data && data.totalPages > 1 && (
+          <Pagination
+            pageCount={data.totalPages}
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+          />
+        )}
+        {
+          <button className={css.button} onClick={() => setModalOpen(true)}>
+            Create note +
+          </button>
+        }
+        {modalOpen && (
+          <Modal
+            onClose={() => setModalOpen(false)}
+            children={
+              <NoteForm
+                onCancel={() => setModalOpen(false)}
+                onSuccess={() => setModalOpen(false)}
+              />
+            }
+          />
+        )}
+      </header>
+      {data && <NoteList notes={data.notes} />}
       <Toaster />
-    </>
+    </div>
   );
 }
-
 export default App;
